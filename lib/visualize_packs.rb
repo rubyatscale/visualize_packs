@@ -1,27 +1,27 @@
-# frozen_string_literal: true
 # typed: strict
+# frozen_string_literal: true
 
-require 'erb'
-require 'packs-specification'
-require 'parse_packwerk'
-require 'digest/md5'
+require "erb"
+require "packs-specification"
+require "parse_packwerk"
+require "digest/md5"
 
-require 'visualize_packs/options'
-require 'visualize_packs/options_parser'
+require "visualize_packs/options"
+require "visualize_packs/options_parser"
 
 module VisualizePacks
   extend T::Sig
 
   class ArrowHead < T::Enum
     enums do
-      DependencyTodo = new('color=darkred style=dashed arrowhead=odiamond')
-      PrivacyTodo = new('color=darkred style=dashed arrowhead=crow')
-      LayerTodo = new('color=darkred style=dashed arrowhead=obox')
-      VisibilityTodo = new('color=darkred style=dashed arrowhead=tee')
-      FolderVisibilityTodo = new('color=darkred style=dashed arrowhead=odot')
-      ConfiguredDependency = new('color=darkgreen')
-      ConfiguredVisibleTo = new('color=blue')
-      ConfiguredNested = new('color=purple')
+      DependencyTodo = new("color=darkred style=dashed arrowhead=odiamond")
+      PrivacyTodo = new("color=darkred style=dashed arrowhead=crow")
+      LayerTodo = new("color=darkred style=dashed arrowhead=obox")
+      VisibilityTodo = new("color=darkred style=dashed arrowhead=tee")
+      FolderVisibilityTodo = new("color=darkred style=dashed arrowhead=odot")
+      ConfiguredDependency = new("color=darkgreen")
+      ConfiguredVisibleTo = new("color=blue")
+      ConfiguredNested = new("color=purple")
     end
   end
 
@@ -29,42 +29,38 @@ module VisualizePacks
   def self.package_graph!(args, raw_config, packages)
     options = OptionsParser.parse(args)
 
-    all_packages = filtered(packages, options).compact.sort_by {|x| x.name }
+    all_packages = filtered(packages, options).compact.sort_by { |x| x.name }
     all_packages = remove_nested_packs(all_packages, options)
     all_package_names = all_packages.map &:name
 
     show_edge = show_edge_builder(options, all_package_names)
-    node_color = node_color_builder()
-    node_protection = package_based_todos_text_maker()
+    node_color = node_color_builder
+    node_protection = package_based_todos_text_maker
     max_todo_count = max_todo_count(all_packages, show_edge, options)
 
     title = diagram_title(args, options, max_todo_count)
 
-    layers = (raw_config['layers'] || []) + ["NotInLayer"]
-    grouped_packages = layers.inject({}) do |result, key|
+    layers = (raw_config["layers"] || []) + ["NotInLayer"]
+    grouped_packages = layers.each_with_object({}) do |key, result|
       result[key] = []
-      result
     end
 
     all_packages.each do |package|
-      key = package.config['layer'] || "NotInLayer"
+      key = package.config["layer"] || "NotInLayer"
       if layers.include?(key)
         grouped_packages[key] << package
       else
-        raise RuntimeError, "Package #{package.name} has layer key #{key}. Known layers are only #{layers.join(", ")}"
+        raise "Package #{package.name} has layer key #{key}. Known layers are only #{layers.join(', ')}"
       end
     end
 
-
     all_team_names = all_packages.map { |p| code_owner(p) }.uniq
 
-    file = File.open(File.expand_path File.dirname(__FILE__) + "/graph.dot.erb")
+    file = File.open(File.expand_path(File.dirname(__FILE__) + "/graph.dot.erb"))
     templ = file.read.gsub(/^ *(<%.+%>) *$/, '\1')
     template = ERB.new(templ, trim_mode: "<>-")
     template.result(binding)
   end
-
-  private
 
   sig { params(package: ParsePackwerk::Package).returns(T.nilable(String)) }
   def self.code_owner(package)
@@ -76,7 +72,7 @@ module VisualizePacks
     return "<<b>#{options.title}</b>>" if options.title
 
     sub_title1_length = 0
-    options_to_display = args.inject('') do |result, item|
+    options_to_display = args.inject("") do |result, item|
       sub_title1_length += item.length
       if sub_title1_length > 90
         sub_title1_length = 0
@@ -88,11 +84,10 @@ module VisualizePacks
     end
     sub_title1 = "<br/>#{options_to_display}"
 
-
-    focus_info = if options.focus_pack
-      "Focus on #{limited_sentence(options.focus_pack)} (Edge mode: #{options.show_only_edges_to_focus_pack.serialize})"
+    if options.focus_pack
+      focus_info = "Focus on #{limited_sentence(options.focus_pack)} (Edge mode: #{options.show_only_edges_to_focus_pack.serialize})"
     else
-      "All packs"
+      focus_info = "All packs"
     end
 
     hidden_aspects = [
@@ -106,17 +101,22 @@ module VisualizePacks
       options.show_visibility ? nil : "visibility",
       options.roll_nested_into_parent_packs ? "nested packs" : nil,
       options.show_nested_relationships ? nil : "nested relationships",
-    ].compact.join(', ').strip
-    hidden_aspects_title = hidden_aspects != '' ? "Hiding #{hidden_aspects}" : nil
+    ].compact.join(", ").strip
+    hidden_aspects_title = hidden_aspects == "" ? nil : "Hiding #{hidden_aspects}"
 
-    todo_types = EdgeTodoTypes.values.size == options.relationship_todo_types.size ? nil : "Only #{options.relationship_todo_types.map &:serialize} todos",
+    todo_types =
+      EdgeTodoTypes.values.size == options.relationship_todo_types.size ? nil : "Only #{options.relationship_todo_types.map &:serialize} todos",
 
-    exclusions = options.exclude_packs.empty? ? nil : "Excluding pack#{options.exclude_packs.size > 1 ? 's' : ''}: #{limited_sentence(options.exclude_packs)}",
+      exclusions = if options.exclude_packs.empty?
+        nil
+      else
+        "Excluding pack#{'s' if options.exclude_packs.size > 1}: #{limited_sentence(options.exclude_packs)}"
+      end,
 
-    main_title = [focus_info, hidden_aspects_title, todo_types, exclusions].compact.join('. ')
+      main_title = [focus_info, hidden_aspects_title, todo_types, exclusions].compact.join(". ")
 
     if options.show_relationship_todos && max_todo_count
-      sub_title2 = "<br/><font point-size='12'>Widest todo edge is #{max_todo_count} todo#{max_todo_count > 1 ? 's' : ''}</font>"
+      sub_title2 = "<br/><font point-size='12'>Widest todo edge is #{max_todo_count} todo#{'s' if max_todo_count > 1}</font>"
     end
     "<<b>#{main_title}</b>#{sub_title1}#{sub_title2}>"
   end
@@ -128,41 +128,42 @@ module VisualizePacks
     if list.size <= 2
       list.join(" and ")
     else
-      "#{T.must(list[0, 2]).join(", ")}, and #{list.size - 2} more"
+      "#{T.must(list[0, 2]).join(', ')}, and #{list.size - 2} more"
     end
   end
 
   sig { params(options: Options, all_package_names: T::Array[String]).returns(T.proc.params(arg0: String, arg1: String).returns(T::Boolean)) }
   def self.show_edge_builder(options, all_package_names)
-    return lambda do |start_node, end_node|
+    -> (start_node, end_node) do
       all_package_names.include?(start_node) &&
-      all_package_names.include?(end_node) &&
-      (
-        case options.show_only_edges_to_focus_pack
-        when FocusPackEdgeDirection::All then
-          true
-        when FocusPackEdgeDirection::None then
-          match_packs?(start_node, options.focus_pack) && match_packs?(end_node, options.focus_pack)
-        when FocusPackEdgeDirection::InOut then
-          match_packs?(start_node, options.focus_pack) || match_packs?(end_node, options.focus_pack)
-        when FocusPackEdgeDirection::In then
-          match_packs?(end_node, options.focus_pack)
-        when FocusPackEdgeDirection::Out then
-          match_packs?(start_node, options.focus_pack)
-        end
-      )
+        all_package_names.include?(end_node) &&
+        (
+          case options.show_only_edges_to_focus_pack
+          when FocusPackEdgeDirection::All
+            true
+          when FocusPackEdgeDirection::None
+            match_packs?(start_node, options.focus_pack) && match_packs?(end_node, options.focus_pack)
+          when FocusPackEdgeDirection::InOut
+            match_packs?(start_node, options.focus_pack) || match_packs?(end_node, options.focus_pack)
+          when FocusPackEdgeDirection::In
+            match_packs?(end_node, options.focus_pack)
+          when FocusPackEdgeDirection::Out
+            match_packs?(start_node, options.focus_pack)
+          end
+        )
     end
   end
 
-  sig { returns(T.nilable(T.proc.params(arg0: String).returns(String))) }
+  sig { returns(T.nilable(T.proc.params(arg0: T.nilable(String)).returns(T.nilable(String)))) }
   def self.node_color_builder
-    return lambda do |text|
+    -> (text) do
       return unless text
-      hash_value = Digest::SHA256.hexdigest(text.encode('utf-8'))
+
+      hash_value = Digest::SHA256.hexdigest(text.encode("utf-8"))
       color_code = T.must(hash_value[0, 6])
-      r = T.must(color_code[0, 2]).to_i(16) % 128 + 128
-      g = T.must(color_code[2, 2]).to_i(16) % 128 + 128
-      b = T.must(color_code[4, 2]).to_i(16) % 128 + 128
+      r = (T.must(color_code[0, 2]).to_i(16) % 128) + 128
+      g = (T.must(color_code[2, 2]).to_i(16) % 128) + 128
+      b = (T.must(color_code[4, 2]).to_i(16) % 128) + 128
       "#%02X%02X%02X" % [r, g, b]
     end
   end
@@ -174,13 +175,11 @@ module VisualizePacks
       all_packages.each do |package|
         todos_by_package = package.violations&.group_by(&:to_package_name)
         todos_by_package&.keys&.each do |todos_to_package|
-          todo_types = todos_by_package&& todos_by_package[todos_to_package]&.group_by(&:type)
+          todo_types = todos_by_package && todos_by_package[todos_to_package]&.group_by(&:type)
           todo_types&.keys&.each do |todo_type|
-            if options.relationship_todo_types.include?(EdgeTodoTypes.deserialize(todo_type))
-              if show_edge.call(package.name, todos_to_package)
-                key = "#{package.name}->#{todos_to_package}:#{todo_type}"
-                todo_counts[key] = todo_types && todo_types[todo_type]&.count
-              end
+            if options.relationship_todo_types.include?(EdgeTodoTypes.deserialize(todo_type)) && show_edge.call(package.name, todos_to_package)
+              key = "#{package.name}->#{todos_to_package}:#{todo_type}"
+              todo_counts[key] = todo_types && todo_types[todo_type]&.count
             end
           end
         end
@@ -220,12 +219,10 @@ module VisualizePacks
 
     nested_packages = all_nested_packages(packages.map { |p| p.name })
 
-    packages_by_name = packages.inject({}) do |res, p|
+    packages_by_name = packages.each_with_object({}) do |p, res|
       res[p.name] = p
-      res
     end
 
-    result = T.let([], T::Array[T.nilable(String)])
     result = packages.map { |pack| pack.name }
 
     if focus_pack
@@ -239,19 +236,18 @@ module VisualizePacks
       todos_in = options.show_relationship_todos ? todos_in(packages, focus_pack_name, options) : []
 
       case options.show_only_edges_to_focus_pack
-      when FocusPackEdgeDirection::All, FocusPackEdgeDirection::InOut then
+      when FocusPackEdgeDirection::All, FocusPackEdgeDirection::InOut
         result += dependents + dependencies + todos_out + todos_in
-      when FocusPackEdgeDirection::In then
+      when FocusPackEdgeDirection::In
         result += dependents + todos_in
-      when FocusPackEdgeDirection::Out then
+      when FocusPackEdgeDirection::Out
         result += dependencies + todos_out
-      when FocusPackEdgeDirection::None then
+      when FocusPackEdgeDirection::None
         # nothing to do
       end
 
-      parent_packs = result.inject([]) do |res, package_name|
+      parent_packs = result.each_with_object([]) do |package_name, res|
         res << nested_packages[package_name]
-        res
       end
 
       result = (result + parent_packs).uniq.compact
@@ -266,15 +262,13 @@ module VisualizePacks
 
   sig { params(all_package_names: T::Array[String]).returns(T::Hash[String, String]) }
   def self.all_nested_packages(all_package_names)
-    all_package_names.reject { |p| p == '.' }.inject({}) do |result, package|
+    all_package_names.reject { |p| p == "." }.each_with_object({}) do |package, result|
       package_map_tally = all_package_names.map { |other_package| Pathname.new(package).parent.to_s.include?(other_package) }
 
       acc = []
       all_package_names.each_with_index { |pack, idx| acc << pack if package_map_tally[idx] }
       acc.sort_by(&:length)
       result[package] = acc.first unless acc.empty?
-
-      result
     end
   end
 
@@ -307,7 +301,6 @@ module VisualizePacks
           end
         end
 
-
         morphed_dependencies = package.dependencies.map do |d|
           nested_packages[d] || d
         end.uniq.reject { |p| p == package.name }
@@ -321,8 +314,7 @@ module VisualizePacks
           )
         end.reject { |v| v.to_package_name == package.name }
 
-
-        new_package = ParsePackwerk::Package.new(
+        ParsePackwerk::Package.new(
           name: package.name,
           enforce_dependencies: package.enforce_dependencies,
           enforce_privacy: package.enforce_privacy,
@@ -340,12 +332,12 @@ module VisualizePacks
 
   sig { params(pack: String, packs_name_with_wildcards: T.nilable(T::Array[String])).returns(T::Boolean) }
   def self.match_packs?(pack, packs_name_with_wildcards)
-    !packs_name_with_wildcards || packs_name_with_wildcards.any? {|p| File.fnmatch(p, pack)}
+    !packs_name_with_wildcards || packs_name_with_wildcards.any? { |p| File.fnmatch(p, pack) }
   end
 
   sig { params(all_packages: T::Array[ParsePackwerk::Package], focus_packs_names: T::Array[String]).returns(T::Array[String]) }
   def self.dependencies_of(all_packages, focus_packs_names)
-    focus_packs = all_packages.select { focus_packs_names.include?(_1.name)}
+    focus_packs = all_packages.select { focus_packs_names.include?(_1.name) }
 
     focus_packs.inject([]) do |result, pack|
       result += pack.dependencies
@@ -355,38 +347,36 @@ module VisualizePacks
 
   sig { params(all_packages: T::Array[ParsePackwerk::Package], focus_packs_names: T::Array[String]).returns(T::Array[String]) }
   def self.dependents_on(all_packages, focus_packs_names)
-    all_packages.select { |pack| pack.dependencies.any? { focus_packs_names.include?(_1) }}.map &:name
+    all_packages.select { |pack| pack.dependencies.any? { focus_packs_names.include?(_1) } }.map &:name
   end
 
   sig { params(all_packages: T::Array[ParsePackwerk::Package], focus_packs_names: T::Array[String], options: Options).returns(T::Array[String]) }
   def self.todos_in(all_packages, focus_packs_names, options)
     all_packages.select do |p|
-      (p.violations || []).inject([]) do |res, todo|
+      (p.violations || []).each_with_object([]) do |todo, res|
         res << todo.to_package_name if options.relationship_todo_types.include?(EdgeTodoTypes.deserialize(todo.type))
-        res
       end.any? { |v| focus_packs_names.include?(v) }
     end.map { |pack| pack.name }
   end
 
   sig { params(all_packages: T::Array[ParsePackwerk::Package], focus_packs_names: T::Array[String], options: Options).returns(T::Array[String]) }
   def self.todos_out(all_packages, focus_packs_names, options)
-    all_packages.inject([]) do |result, p|
+    all_packages.each_with_object([]) do |p, result|
       focus_packs_names.include?(p.name) && (p.violations || []).each do |todo|
         result << todo.to_package_name if options.relationship_todo_types.include?(EdgeTodoTypes.deserialize(todo.type))
       end
-      result
     end
   end
 
-  sig { params(protection: String, package_name: String, rubocop_config: T.any(NilClass, T::Boolean, T::Hash[String, T.untyped]), rubocop_todo: T.any(NilClass, T::Boolean, T::Hash[String, T.untyped])).returns(T.nilable(Integer)) }
-  def self.package_based_todos_for(protection, package_name, rubocop_config,  rubocop_todo)
+  sig { params(protection: String, package_name: String, rubocop_config: T.nilable(T.any(T::Boolean, T::Hash[String, T.untyped])), rubocop_todo: T.nilable(T.any(T::Boolean, T::Hash[String, T.untyped]))).returns(T.nilable(Integer)) }
+  def self.package_based_todos_for(protection, package_name, rubocop_config, rubocop_todo)
     rubocop_config = {} if rubocop_config.is_a?(TrueClass) || rubocop_config.is_a?(FalseClass) || rubocop_config.is_a?(NilClass)
     rubocop_todo = {} if rubocop_todo.is_a?(TrueClass) || rubocop_todo.is_a?(FalseClass) || rubocop_todo.is_a?(NilClass)
 
-    raise ArgumentError unless ['Packs/ClassMethodsAsPublicApis', 'Packs/DocumentedPublicApis', 'Packs/RootNamespaceIsPackName', 'Packs/TypedPublicApis'].include?(protection)
-    return nil unless (rubocop_config.dig(protection)&.dig('Enabled'))
+    raise ArgumentError unless ["Packs/ClassMethodsAsPublicApis", "Packs/DocumentedPublicApis", "Packs/RootNamespaceIsPackName", "Packs/TypedPublicApis"].include?(protection)
+    return nil unless rubocop_config.dig(protection)&.dig("Enabled")
 
-    (rubocop_todo.dig(protection)&.dig('Exclude') || []).inject(0) do |result, todo|
+    (rubocop_todo.dig(protection)&.dig("Exclude") || []).inject(0) do |result, todo|
       result += 1 if todo.start_with?("#{package_name}/")
       result
     end
@@ -394,21 +384,21 @@ module VisualizePacks
 
   sig { returns(T.untyped) }
   def self.package_based_todos_text_maker
-    ->(package_name) {
+    -> (package_name) do
       [
-        'Packs/ClassMethodsAsPublicApis',
-        'Packs/DocumentedPublicApis',
-        'Packs/RootNamespaceIsPackName',
-        'Packs/TypedPublicApis'
+        "Packs/ClassMethodsAsPublicApis",
+        "Packs/DocumentedPublicApis",
+        "Packs/RootNamespaceIsPackName",
+        "Packs/TypedPublicApis",
       ].map do |protection|
         rubocop_config = File.exist?("#{package_name}/.rubocop.yml") ? YAML.load_file("#{package_name}/.rubocop.yml") : {}
         rubocop_todo = File.exist?(".rubocop_todo.yml") ? YAML.load_file(".rubocop_todo.yml") : {}
 
-        todo_value = package_based_todos_for(protection, package_name, rubocop_config,  rubocop_todo)
-        abbreviation = T.must(protection.split('/')[1]).chars[0]
+        todo_value = package_based_todos_for(protection, package_name, rubocop_config, rubocop_todo)
+        abbreviation = T.must(protection.split("/")[1])[0]
 
         "#{abbreviation}: #{todo_value}" if todo_value
       end.compact.join(", ")
-    }
+    end
   end
 end
